@@ -13,7 +13,9 @@ Um metrônomo web feito com **HTML, CSS e JavaScript puro** — sem dependência
 - **Aceleração gradual**: aumenta `+X` BPM a cada `N` compassos até atingir o **BPM alvo** e depois mantém
 - **Indicador visual** pulsante da batida atual
 - **Volume** com slider e botão de **mudo**
-- **Atalho de teclado**: barra de **Espaço** para iniciar/parar
+- **Cronômetro** no formato `MM:SS` que conta apenas enquanto toca, pausa ao parar e possui botão de zerar
+- **Presets P1, P2, P3, P4**: salve e recupere combinações completas de configurações com botão dedicado
+- **Atalhos de teclado**: **Espaço** (iniciar/parar), **M** (mudo), **↑ / ↓ / ← / →** (BPM ±1)
 - **Configurações salvas** automaticamente no `localStorage`
 - Som gerado via **Web Audio API** com agendamento preciso (sem atraso/deriva)
 
@@ -38,6 +40,28 @@ Acesse: **https://fernando-fix.github.io/metronomo/**
 3. Defina o **Incremento** em BPM (ex: `+2`).
 4. Defina **a cada N compassos** o quanto sobe (ex: a cada `4` compassos).
 5. Clique em **Iniciar**. O BPM sobe progressivamente até o alvo e depois se mantém.
+
+---
+
+## ⏱️ Cronômetro
+
+O display de tempo conta apenas quando o metrônomo está ligado.
+
+- Inicia junto com o play.
+- Pausa ao clicar em **Parar** e retoma de onde parou no próximo play.
+- Use o botão **↺** ao lado do tempo para zerar o contador.
+
+---
+
+## 💾 Presets
+
+Salve até 8 combinações completas de configurações, organizadas em duas linhas:
+
+1. Clique em um dos botões **P1 a P8** para carregar o preset.
+2. Com um preset selecionado, qualquer ajuste em BPM, compasso, volume, mudo ou aceleração gradual é salvo **automaticamente** nele.
+3. Os valores padrão são **80, 90, 95, 100, 105, 110, 115 e 120 BPM**.
+
+Os presets são mantidos no `localStorage` do navegador.
 
 ---
 

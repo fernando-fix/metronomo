@@ -2,6 +2,7 @@
   "use strict";
 
   const STORAGE_KEY = "metronomo.config";
+  const PRESETS_KEY = "metronomo.presets";
 
   const els = {
     bpmDisplay: document.getElementById("bpmDisplay"),
@@ -18,6 +19,9 @@
     everyBars: document.getElementById("everyBars"),
     volume: document.getElementById("volume"),
     muteBtn: document.getElementById("muteBtn"),
+    timerDisplay: document.getElementById("timerDisplay"),
+    timerResetBtn: document.getElementById("timerResetBtn"),
+    presetBtns: document.querySelectorAll(".preset-btn"),
     playBtn: document.getElementById("playBtn"),
   };
 
@@ -34,7 +38,22 @@
     currentBpm: 120,
     beat: 0,
     barCount: 0,
+    activePresetIndex: null,
+    timerElapsed: 0,
+    timerStartedAt: 0,
   };
+
+  const defaultPresets = [
+    { bpm: 80, beatsPerBar: 4, volume: 80, muted: false, accel: false, targetBpm: 120, stepBpm: 2, everyBars: 4 },
+    { bpm: 90, beatsPerBar: 4, volume: 80, muted: false, accel: false, targetBpm: 130, stepBpm: 2, everyBars: 4 },
+    { bpm: 95, beatsPerBar: 4, volume: 80, muted: false, accel: false, targetBpm: 135, stepBpm: 2, everyBars: 4 },
+    { bpm: 100, beatsPerBar: 4, volume: 80, muted: false, accel: false, targetBpm: 140, stepBpm: 2, everyBars: 4 },
+    { bpm: 105, beatsPerBar: 4, volume: 80, muted: false, accel: false, targetBpm: 145, stepBpm: 2, everyBars: 4 },
+    { bpm: 110, beatsPerBar: 4, volume: 80, muted: false, accel: false, targetBpm: 150, stepBpm: 2, everyBars: 4 },
+    { bpm: 115, beatsPerBar: 4, volume: 80, muted: false, accel: false, targetBpm: 155, stepBpm: 2, everyBars: 4 },
+    { bpm: 120, beatsPerBar: 4, volume: 80, muted: false, accel: false, targetBpm: 160, stepBpm: 2, everyBars: 4 },
+  ];
+  let presets = JSON.parse(JSON.stringify(defaultPresets));
 
   let audioCtx = null;
   let lookaheadTimer = null;
@@ -42,6 +61,7 @@
   const scheduleAheadTime = 0.12;
   const lookaheadMs = 25;
   let visualQueue = [];
+  let timerFrame = null;
 
   function clamp(v, min, max) {
     return Math.min(max, Math.max(min, v));
@@ -95,6 +115,134 @@
     } else {
       els.bpmDisplay.classList.remove("accelerating");
       els.currentBpm.textContent = "";
+    }
+  }
+
+  function formatTime(ms) {
+    const totalSeconds = Math.floor(ms / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
+  }
+
+  function getTimerMs() {
+    let total = state.timerElapsed;
+    if (state.playing && state.timerStartedAt) {
+      total += performance.now() - state.timerStartedAt;
+    }
+    return total;
+  }
+
+  function updateTimerDisplay() {
+    els.timerDisplay.textContent = formatTime(getTimerMs());
+  }
+
+  function resetTimer() {
+    state.timerElapsed = 0;
+    state.timerStartedAt = state.playing ? performance.now() : 0;
+    updateTimerDisplay();
+  }
+
+  function tickTimer() {
+    if (!state.playing) return;
+    updateTimerDisplay();
+    timerFrame = requestAnimationFrame(tickTimer);
+  }
+
+  function startTimer() {
+    state.timerStartedAt = performance.now();
+    tickTimer();
+  }
+
+  function stopTimer() {
+    if (timerFrame) {
+      cancelAnimationFrame(timerFrame);
+      timerFrame = null;
+    }
+    if (state.timerStartedAt) {
+      state.timerElapsed += performance.now() - state.timerStartedAt;
+      state.timerStartedAt = 0;
+    }
+    updateTimerDisplay();
+  }
+
+  function getCurrentPresetSnapshot() {
+    return {
+      bpm: state.bpm,
+      beatsPerBar: state.beatsPerBar,
+      volume: state.volume,
+      muted: state.muted,
+      accel: state.accel,
+      targetBpm: state.targetBpm,
+      stepBpm: state.stepBpm,
+      everyBars: state.everyBars,
+    };
+  }
+
+  function applyPreset(index) {
+    if (index < 0 || index >= presets.length) return;
+    const p = presets[index];
+    state.bpm = clamp(p.bpm, 30, 300);
+    state.beatsPerBar = p.beatsPerBar;
+    state.volume = clamp(p.volume, 0, 100);
+    state.muted = Boolean(p.muted);
+    state.accel = Boolean(p.accel);
+    state.targetBpm = clamp(p.targetBpm, 30, 300);
+    state.stepBpm = clamp(p.stepBpm, 1, 50);
+    state.everyBars = clamp(p.everyBars, 1, 64);
+    if (!state.playing || !state.accel) {
+      state.currentBpm = state.bpm;
+    }
+    state.beat = 0;
+    state.activePresetIndex = index;
+    applyConfigToUI();
+    saveConfig();
+  }
+
+  function saveActivePreset() {
+    if (state.activePresetIndex === null) return;
+    presets[state.activePresetIndex] = getCurrentPresetSnapshot();
+    savePresets();
+  }
+
+  function persist() {
+    saveConfig();
+    saveActivePreset();
+  }
+
+  function updatePresetButtonsUI() {
+    els.presetBtns.forEach((btn, i) => {
+      btn.classList.toggle("active", i === state.activePresetIndex);
+    });
+  }
+
+  function savePresets() {
+    try {
+      localStorage.setItem(PRESETS_KEY, JSON.stringify(presets));
+    } catch (e) {
+      /* localStorage indisponível */
+    }
+  }
+
+  function loadPresets() {
+    try {
+      const raw = localStorage.getItem(PRESETS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (Array.isArray(saved) && saved.length === defaultPresets.length) {
+        presets = saved.map((p, i) => ({
+          bpm: typeof p.bpm === "number" ? clamp(p.bpm, 30, 300) : defaultPresets[i].bpm,
+          beatsPerBar: typeof p.beatsPerBar === "number" ? p.beatsPerBar : defaultPresets[i].beatsPerBar,
+          volume: typeof p.volume === "number" ? clamp(p.volume, 0, 100) : defaultPresets[i].volume,
+          muted: typeof p.muted === "boolean" ? p.muted : defaultPresets[i].muted,
+          accel: typeof p.accel === "boolean" ? p.accel : defaultPresets[i].accel,
+          targetBpm: typeof p.targetBpm === "number" ? clamp(p.targetBpm, 30, 300) : defaultPresets[i].targetBpm,
+          stepBpm: typeof p.stepBpm === "number" ? clamp(p.stepBpm, 1, 50) : defaultPresets[i].stepBpm,
+          everyBars: typeof p.everyBars === "number" ? clamp(p.everyBars, 1, 64) : defaultPresets[i].everyBars,
+        }));
+      }
+    } catch (e) {
+      /* presets inválidos, usa padrões */
     }
   }
 
@@ -195,6 +343,7 @@
 
     scheduler();
     requestAnimationFrame(drawVisuals);
+    startTimer();
   }
 
   function stop() {
@@ -208,6 +357,7 @@
     els.bpmDisplay.textContent = state.bpm;
     els.bpmDisplay.classList.remove("accelerating");
     els.currentBpm.textContent = "";
+    stopTimer();
   }
 
   function togglePlay() {
@@ -272,6 +422,8 @@
     buildBeatDots();
     updateBpmUI();
     updateRangeFill(els.volume);
+    updateTimerDisplay();
+    updatePresetButtonsUI();
   }
 
   function setBpm(value) {
@@ -280,7 +432,16 @@
       state.currentBpm = state.bpm;
     }
     updateBpmUI();
-    saveConfig();
+    persist();
+  }
+
+  function bindPresetEvents() {
+    els.presetBtns.forEach((btn) => {
+      btn.addEventListener("click", function () {
+        const index = Number(this.dataset.index);
+        applyPreset(index);
+      });
+    });
   }
 
   els.bpmSlider.addEventListener("input", function () {
@@ -299,31 +460,31 @@
     state.beatsPerBar = Number(this.value);
     state.beat = 0;
     buildBeatDots();
-    saveConfig();
+    persist();
   });
 
   els.accelToggle.addEventListener("change", function () {
     state.accel = this.checked;
     els.accelOptions.classList.toggle("open", state.accel);
-    saveConfig();
+    persist();
   });
 
   els.targetBpm.addEventListener("change", function () {
     state.targetBpm = clamp(Number(this.value) || 30, 30, 300);
     this.value = state.targetBpm;
-    saveConfig();
+    persist();
   });
 
   els.stepBpm.addEventListener("change", function () {
     state.stepBpm = clamp(Number(this.value) || 1, 1, 50);
     this.value = state.stepBpm;
-    saveConfig();
+    persist();
   });
 
   els.everyBars.addEventListener("change", function () {
     state.everyBars = clamp(Number(this.value) || 1, 1, 64);
     this.value = state.everyBars;
-    saveConfig();
+    persist();
   });
 
   els.volume.addEventListener("input", function () {
@@ -335,7 +496,7 @@
       els.muteBtn.setAttribute("aria-pressed", "false");
     }
     updateRangeFill(this);
-    saveConfig();
+    persist();
   });
 
   els.muteBtn.addEventListener("click", function () {
@@ -343,18 +504,51 @@
     this.classList.toggle("muted", state.muted);
     this.textContent = state.muted ? "\uD83D\uDD07" : "\uD83D\uDD0A";
     this.setAttribute("aria-pressed", String(state.muted));
-    saveConfig();
+    persist();
+  });
+
+  els.timerResetBtn.addEventListener("click", function () {
+    resetTimer();
   });
 
   els.playBtn.addEventListener("click", togglePlay);
 
   document.addEventListener("keydown", function (e) {
-    if (e.code === "Space") {
+    const tag = document.activeElement && document.activeElement.tagName;
+    const typing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
+
+    if (e.code === "Space" && !typing) {
       e.preventDefault();
       togglePlay();
+      return;
+    }
+
+    if (typing) return;
+
+    switch (e.key) {
+      case "m":
+      case "M":
+        state.muted = !state.muted;
+        els.muteBtn.classList.toggle("muted", state.muted);
+        els.muteBtn.textContent = state.muted ? "\uD83D\uDD07" : "\uD83D\uDD0A";
+        els.muteBtn.setAttribute("aria-pressed", String(state.muted));
+        persist();
+        break;
+      case "ArrowUp":
+      case "ArrowRight":
+        e.preventDefault();
+        setBpm(state.bpm + 1);
+        break;
+      case "ArrowDown":
+      case "ArrowLeft":
+        e.preventDefault();
+        setBpm(state.bpm - 1);
+        break;
     }
   });
 
   loadConfig();
+  loadPresets();
+  bindPresetEvents();
   applyConfigToUI();
 })();
