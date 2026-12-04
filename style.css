@@ -394,4 +394,5 @@ input[type="number"]:focus {
 .play-btn.playing {
   background: linear-gradient(135deg, var(--accent-hot), #d64545);
   box-shadow: 0 10px 24px rgba(255, 107, 107, 0.4);
+  background-color: red;
 }
